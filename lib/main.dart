@@ -7,6 +7,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:domain/domain.dart';
 import 'package:blocs/blocs.dart';
+import 'rejected_operations_badge.dart';
+import 'package:local_db/local_db.dart';
+import 'package:drift/native.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 void main() {
   runApp(const MainApp());
@@ -18,7 +23,9 @@ final GoRouter _router = GoRouter(
   routes: [
     GoRoute(
       path: '/',
-      builder: (context, state) => const ListaDogadjajaScreen(),
+      builder: (context, state) => ListaDogadjajaScreen(
+        store: context.read<OfflineDogadjajRepository>(),
+      ),
     ),
     GoRoute(
       path: '/filter',
@@ -29,7 +36,11 @@ final GoRouter _router = GoRouter(
       builder: (context, state) {
         final args = state.extra;
         final dogadjaj = args is Map ? args['dogadjaj'] : null;
-        if (dogadjaj is! Dogadjaj) return const ListaDogadjajaScreen();
+        if (dogadjaj is! Dogadjaj) {
+          return ListaDogadjajaScreen(
+            store: context.read<OfflineDogadjajRepository>(),
+          );
+        }
 
         return DetaljiDogadjajaScreen(dogadjaj: dogadjaj);
       },
@@ -666,6 +677,27 @@ class _FormaRecenzijeWidgetState extends State<FormaRecenzijeWidget> {
 
 class MainAppState extends State<MainApp> {
   ThemeMode _themeMode = ThemeMode.dark;
+  late final AppLocalDb _localDb;
+
+  @override
+  void initState() {
+    super.initState();
+    _localDb = AppLocalDb(_openConnection());
+  }
+
+  QueryExecutor _openConnection() {
+    return LazyDatabase(() async {
+      final dir = await getApplicationDocumentsDirectory();
+      final file = File(p.join(dir.path, 'event_scheduler.sqlite'));
+      return NativeDatabase.createInBackground(file);
+    });
+  }
+
+  @override
+  void dispose() {
+    _localDb.close();
+    super.dispose();
+  }
 
   void toggleTheme() {
     setState(() {
@@ -678,37 +710,44 @@ class MainAppState extends State<MainApp> {
   @override
   Widget build(BuildContext context) => SessionGate(
     onSessionClosed: () => _router.go('/'),
-    builder: (client, actor) => BlocProvider(
-      key: ValueKey(actor.id.value),
-      create: (context) => DogadjajBloc(
-        repository: RemoteDogadjajRepository(client: client),
-        prijavaRepository: RemotePrijavaRepository(client: client),
-        recenzijaRepository: RemoteRecenzijaRepository(client: client),
-        trenutniKorisnik: actor,
-        ucitajKorisnika: actor.uloga == UlogaKorisnika.host
-            ? client.currentUser
-            : null,
-      )..add(const UcitajDogadjajeEvent()),
-      child: MaterialApp.router(
-        title: 'Sistem za zakazivanje dogadjaja',
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: Colors.blue,
-            brightness: Brightness.light,
-          ),
-          useMaterial3: true,
+    builder: (client, actor) => MultiRepositoryProvider(
+      providers: [
+        RepositoryProvider<OfflineDogadjajRepository>.value(
+          value: _localDb,
         ),
-        darkTheme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: Colors.blue,
-            brightness: Brightness.dark,
+      ],
+      child: BlocProvider(
+        key: ValueKey(actor.id.value),
+        create: (context) => DogadjajBloc(
+          repository: RemoteDogadjajRepository(client: client),
+          prijavaRepository: RemotePrijavaRepository(client: client),
+          recenzijaRepository: RemoteRecenzijaRepository(client: client),
+          trenutniKorisnik: actor,
+          ucitajKorisnika: actor.uloga == UlogaKorisnika.host
+              ? client.currentUser
+              : null,
+        )..add(const UcitajDogadjajeEvent()),
+        child: MaterialApp.router(
+          title: 'Sistem za zakazivanje dogadjaja',
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: Colors.blue,
+              brightness: Brightness.light,
+            ),
+            useMaterial3: true,
           ),
-          useMaterial3: true,
+          darkTheme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: Colors.blue,
+              brightness: Brightness.dark,
+            ),
+            useMaterial3: true,
+          ),
+          themeMode: _themeMode,
+          debugShowCheckedModeBanner: false,
+          routerConfig: _router,
+          builder: (context, child) => EventActionFeedback(child: child!),
         ),
-        themeMode: _themeMode,
-        debugShowCheckedModeBanner: false,
-        routerConfig: _router,
-        builder: (context, child) => EventActionFeedback(child: child!),
       ),
     ),
   );
@@ -725,7 +764,12 @@ extension StanjeUiExtension on StanjeDogadjaja {
 }
 
 class ListaDogadjajaScreen extends StatefulWidget {
-  const ListaDogadjajaScreen({super.key});
+  const ListaDogadjajaScreen({
+    super.key,
+    required this.store,
+  });
+
+  final OfflineDogadjajRepository store;
 
   @override
   State<ListaDogadjajaScreen> createState() => _ListaDogadjajaScreenState();
@@ -740,6 +784,10 @@ class _ListaDogadjajaScreenState extends State<ListaDogadjajaScreen> {
       appBar: AppBar(
         title: const Text('Event Scheduler (Bloc)'),
         actions: [
+          RejectedOperationsBadge(
+            store: widget.store,
+            korisnikId: context.read<DogadjajBloc>().trenutniKorisnik.id,
+          ),
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Osveži',

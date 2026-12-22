@@ -68,6 +68,17 @@ class OutboxQueue extends Table {
   DateTimeColumn get createdAt => dateTime()();
 }
 
+class RejectedOperations extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get ownerUserId => integer()();
+  TextColumn get idempotencyKey => text().unique()();
+  TextColumn get operationType => text()();
+  TextColumn get errorCode => text()();
+  TextColumn get reason => text()();
+  DateTimeColumn get rejectedAt => dateTime()();
+  BoolColumn get acknowledged => boolean().withDefault(const Constant(false))();
+}
+
 @DriftDatabase(
   tables: [
     CachedEvents,
@@ -75,13 +86,14 @@ class OutboxQueue extends Table {
     CachedReviews,
     SyncState,
     OutboxQueue,
+    RejectedOperations,
   ],
 )
 class AppLocalDb extends _$AppLocalDb implements OfflineDogadjajRepository {
   AppLocalDb(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   Stream<List<Dogadjaj>> pratiDogadjaje(KorisnikId korisnikId) {
@@ -376,6 +388,66 @@ class AppLocalDb extends _$AppLocalDb implements OfflineDogadjajRepository {
       ),
     );
   }
+
+  @override
+Future<void> zabeleziOdbijenuOperaciju({
+  required OutboxStavka stavka,
+  required String kodGreske,
+  required String razlog,
+}) async {
+  await into(rejectedOperations).insertOnConflictUpdate(
+    RejectedOperationsCompanion.insert(
+      ownerUserId: stavka.vlasnikId.value,
+      idempotencyKey: stavka.idempotencyKey,
+      operationType: stavka.tipOperacije,
+      errorCode: kodGreske,
+      reason: razlog,
+      rejectedAt: DateTime.now().toUtc(),
+      acknowledged: const Value(false),
+    ),
+  );
+}
+
+@override
+Stream<List<OdbijenaOperacija>> pratiOdbijeneOperacije(KorisnikId korisnikId) {
+  final query = (select(rejectedOperations)
+        ..where((t) => t.ownerUserId.equals(korisnikId.value))
+        ..orderBy([(t) => OrderingTerm.desc(t.rejectedAt)]))
+      .watch();
+  return query.map(
+    (rows) => rows
+        .map(
+          (r) => OdbijenaOperacija(
+            id: r.id,
+            vlasnikId: KorisnikId(r.ownerUserId),
+            idempotencyKey: r.idempotencyKey,
+            tipOperacije: r.operationType,
+            kodGreske: r.errorCode,
+            razlog: r.reason,
+            odbijeno: r.rejectedAt,
+            potvrdjeno: r.acknowledged,
+          ),
+        )
+        .toList(),
+  );
+}
+
+@override
+Future<void> potvrdiOdbijenuOperaciju(int id) async {
+  await (update(rejectedOperations)..where((t) => t.id.equals(id))).write(
+    const RejectedOperationsCompanion(acknowledged: Value(true)),
+  );
+}
+
+@override
+MigrationStrategy get migration => MigrationStrategy(
+      onCreate: (m) => m.createAll(),
+      onUpgrade: (m, from, to) async {
+        if (from < 2) {
+          await m.createTable(rejectedOperations);
+        }
+      },
+    );
 
   OutboxStavka _mapOutbox(OutboxQueueData r) => OutboxStavka(
         id: r.id,

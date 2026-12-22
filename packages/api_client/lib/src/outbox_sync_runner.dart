@@ -8,12 +8,14 @@ final class OutboxSyncRunner {
     required this.store,
     required this.policy,
     this.onRejected,
+    this.onAfterRejections,
   });
 
   final ApiClient client;
   final OfflineDogadjajRepository store;
   final OutboxRetryPolicy policy;
   final void Function(OutboxStavka stavka, String razlog)? onRejected;
+  final Future<void> Function(KorisnikId vlasnikId)? onAfterRejections;
 
   bool _running = false;
 
@@ -21,6 +23,7 @@ final class OutboxSyncRunner {
     if (_running || !client.hasSession) return;
     _running = true;
     final clock = (now ?? DateTime.now()).toUtc();
+    var hadRejection = false;
 
     try {
       final batch = await store.spremneStavkeZaSlanje(vlasnikId, sada: clock);
@@ -52,15 +55,25 @@ final class OutboxSyncRunner {
               kodGreske: err.error.code,
             );
           } else {
-            final razlog = err.toString();
+            hadRejection = true;
+            final razlog = err.error.code;
             await store.oznaciOdbijenu(
               stavkaId: item.id,
+              kodGreske: err.error.code,
+              razlog: razlog,
+            );
+            await store.zabeleziOdbijenuOperaciju(
+              stavka: item,
               kodGreske: err.error.code,
               razlog: razlog,
             );
             onRejected?.call(item, razlog);
           }
         }
+      }
+
+      if (hadRejection && onAfterRejections != null) {
+        await onAfterRejections!(vlasnikId);
       }
     } finally {
       _running = false;

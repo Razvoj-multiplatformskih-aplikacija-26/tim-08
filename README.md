@@ -26,10 +26,6 @@ Korisnik, dok je u offline "režimu", bi trebalo da vidi keširane dogadjaje i n
 
 Tim:
 
-Viktor Marković 104/24 SI
-
-Ognjen Brkušanin 128/24 SI
-
 
 Uloge:
 

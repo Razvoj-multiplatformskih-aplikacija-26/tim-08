@@ -21,3 +21,6 @@ dependencies:
 
   api_mapping:
     path: ../../packages/api_mapping
+
+dev_dependencies:
+  test: ^1.25.0

@@ -2130,6 +2130,446 @@ class OutboxQueueCompanion extends UpdateCompanion<OutboxQueueData> {
   }
 }
 
+class $RejectedOperationsTable extends RejectedOperations
+    with TableInfo<$RejectedOperationsTable, RejectedOperation> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RejectedOperationsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+      'id', aliasedName, false,
+      hasAutoIncrement: true,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'));
+  static const VerificationMeta _ownerUserIdMeta =
+      const VerificationMeta('ownerUserId');
+  @override
+  late final GeneratedColumn<int> ownerUserId = GeneratedColumn<int>(
+      'owner_user_id', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _idempotencyKeyMeta =
+      const VerificationMeta('idempotencyKey');
+  @override
+  late final GeneratedColumn<String> idempotencyKey = GeneratedColumn<String>(
+      'idempotency_key', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: true,
+      defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'));
+  static const VerificationMeta _operationTypeMeta =
+      const VerificationMeta('operationType');
+  @override
+  late final GeneratedColumn<String> operationType = GeneratedColumn<String>(
+      'operation_type', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _errorCodeMeta =
+      const VerificationMeta('errorCode');
+  @override
+  late final GeneratedColumn<String> errorCode = GeneratedColumn<String>(
+      'error_code', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _reasonMeta = const VerificationMeta('reason');
+  @override
+  late final GeneratedColumn<String> reason = GeneratedColumn<String>(
+      'reason', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _rejectedAtMeta =
+      const VerificationMeta('rejectedAt');
+  @override
+  late final GeneratedColumn<DateTime> rejectedAt = GeneratedColumn<DateTime>(
+      'rejected_at', aliasedName, false,
+      type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  static const VerificationMeta _acknowledgedMeta =
+      const VerificationMeta('acknowledged');
+  @override
+  late final GeneratedColumn<bool> acknowledged = GeneratedColumn<bool>(
+      'acknowledged', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("acknowledged" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  @override
+  List<GeneratedColumn> get $columns => [
+        id,
+        ownerUserId,
+        idempotencyKey,
+        operationType,
+        errorCode,
+        reason,
+        rejectedAt,
+        acknowledged
+      ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'rejected_operations';
+  @override
+  VerificationContext validateIntegrity(Insertable<RejectedOperation> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('owner_user_id')) {
+      context.handle(
+          _ownerUserIdMeta,
+          ownerUserId.isAcceptableOrUnknown(
+              data['owner_user_id']!, _ownerUserIdMeta));
+    } else if (isInserting) {
+      context.missing(_ownerUserIdMeta);
+    }
+    if (data.containsKey('idempotency_key')) {
+      context.handle(
+          _idempotencyKeyMeta,
+          idempotencyKey.isAcceptableOrUnknown(
+              data['idempotency_key']!, _idempotencyKeyMeta));
+    } else if (isInserting) {
+      context.missing(_idempotencyKeyMeta);
+    }
+    if (data.containsKey('operation_type')) {
+      context.handle(
+          _operationTypeMeta,
+          operationType.isAcceptableOrUnknown(
+              data['operation_type']!, _operationTypeMeta));
+    } else if (isInserting) {
+      context.missing(_operationTypeMeta);
+    }
+    if (data.containsKey('error_code')) {
+      context.handle(_errorCodeMeta,
+          errorCode.isAcceptableOrUnknown(data['error_code']!, _errorCodeMeta));
+    } else if (isInserting) {
+      context.missing(_errorCodeMeta);
+    }
+    if (data.containsKey('reason')) {
+      context.handle(_reasonMeta,
+          reason.isAcceptableOrUnknown(data['reason']!, _reasonMeta));
+    } else if (isInserting) {
+      context.missing(_reasonMeta);
+    }
+    if (data.containsKey('rejected_at')) {
+      context.handle(
+          _rejectedAtMeta,
+          rejectedAt.isAcceptableOrUnknown(
+              data['rejected_at']!, _rejectedAtMeta));
+    } else if (isInserting) {
+      context.missing(_rejectedAtMeta);
+    }
+    if (data.containsKey('acknowledged')) {
+      context.handle(
+          _acknowledgedMeta,
+          acknowledged.isAcceptableOrUnknown(
+              data['acknowledged']!, _acknowledgedMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  RejectedOperation map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RejectedOperation(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
+      ownerUserId: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}owner_user_id'])!,
+      idempotencyKey: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}idempotency_key'])!,
+      operationType: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}operation_type'])!,
+      errorCode: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}error_code'])!,
+      reason: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}reason'])!,
+      rejectedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}rejected_at'])!,
+      acknowledged: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}acknowledged'])!,
+    );
+  }
+
+  @override
+  $RejectedOperationsTable createAlias(String alias) {
+    return $RejectedOperationsTable(attachedDatabase, alias);
+  }
+}
+
+class RejectedOperation extends DataClass
+    implements Insertable<RejectedOperation> {
+  final int id;
+  final int ownerUserId;
+  final String idempotencyKey;
+  final String operationType;
+  final String errorCode;
+  final String reason;
+  final DateTime rejectedAt;
+  final bool acknowledged;
+  const RejectedOperation(
+      {required this.id,
+      required this.ownerUserId,
+      required this.idempotencyKey,
+      required this.operationType,
+      required this.errorCode,
+      required this.reason,
+      required this.rejectedAt,
+      required this.acknowledged});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['owner_user_id'] = Variable<int>(ownerUserId);
+    map['idempotency_key'] = Variable<String>(idempotencyKey);
+    map['operation_type'] = Variable<String>(operationType);
+    map['error_code'] = Variable<String>(errorCode);
+    map['reason'] = Variable<String>(reason);
+    map['rejected_at'] = Variable<DateTime>(rejectedAt);
+    map['acknowledged'] = Variable<bool>(acknowledged);
+    return map;
+  }
+
+  RejectedOperationsCompanion toCompanion(bool nullToAbsent) {
+    return RejectedOperationsCompanion(
+      id: Value(id),
+      ownerUserId: Value(ownerUserId),
+      idempotencyKey: Value(idempotencyKey),
+      operationType: Value(operationType),
+      errorCode: Value(errorCode),
+      reason: Value(reason),
+      rejectedAt: Value(rejectedAt),
+      acknowledged: Value(acknowledged),
+    );
+  }
+
+  factory RejectedOperation.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RejectedOperation(
+      id: serializer.fromJson<int>(json['id']),
+      ownerUserId: serializer.fromJson<int>(json['ownerUserId']),
+      idempotencyKey: serializer.fromJson<String>(json['idempotencyKey']),
+      operationType: serializer.fromJson<String>(json['operationType']),
+      errorCode: serializer.fromJson<String>(json['errorCode']),
+      reason: serializer.fromJson<String>(json['reason']),
+      rejectedAt: serializer.fromJson<DateTime>(json['rejectedAt']),
+      acknowledged: serializer.fromJson<bool>(json['acknowledged']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'ownerUserId': serializer.toJson<int>(ownerUserId),
+      'idempotencyKey': serializer.toJson<String>(idempotencyKey),
+      'operationType': serializer.toJson<String>(operationType),
+      'errorCode': serializer.toJson<String>(errorCode),
+      'reason': serializer.toJson<String>(reason),
+      'rejectedAt': serializer.toJson<DateTime>(rejectedAt),
+      'acknowledged': serializer.toJson<bool>(acknowledged),
+    };
+  }
+
+  RejectedOperation copyWith(
+          {int? id,
+          int? ownerUserId,
+          String? idempotencyKey,
+          String? operationType,
+          String? errorCode,
+          String? reason,
+          DateTime? rejectedAt,
+          bool? acknowledged}) =>
+      RejectedOperation(
+        id: id ?? this.id,
+        ownerUserId: ownerUserId ?? this.ownerUserId,
+        idempotencyKey: idempotencyKey ?? this.idempotencyKey,
+        operationType: operationType ?? this.operationType,
+        errorCode: errorCode ?? this.errorCode,
+        reason: reason ?? this.reason,
+        rejectedAt: rejectedAt ?? this.rejectedAt,
+        acknowledged: acknowledged ?? this.acknowledged,
+      );
+  RejectedOperation copyWithCompanion(RejectedOperationsCompanion data) {
+    return RejectedOperation(
+      id: data.id.present ? data.id.value : this.id,
+      ownerUserId:
+          data.ownerUserId.present ? data.ownerUserId.value : this.ownerUserId,
+      idempotencyKey: data.idempotencyKey.present
+          ? data.idempotencyKey.value
+          : this.idempotencyKey,
+      operationType: data.operationType.present
+          ? data.operationType.value
+          : this.operationType,
+      errorCode: data.errorCode.present ? data.errorCode.value : this.errorCode,
+      reason: data.reason.present ? data.reason.value : this.reason,
+      rejectedAt:
+          data.rejectedAt.present ? data.rejectedAt.value : this.rejectedAt,
+      acknowledged: data.acknowledged.present
+          ? data.acknowledged.value
+          : this.acknowledged,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RejectedOperation(')
+          ..write('id: $id, ')
+          ..write('ownerUserId: $ownerUserId, ')
+          ..write('idempotencyKey: $idempotencyKey, ')
+          ..write('operationType: $operationType, ')
+          ..write('errorCode: $errorCode, ')
+          ..write('reason: $reason, ')
+          ..write('rejectedAt: $rejectedAt, ')
+          ..write('acknowledged: $acknowledged')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, ownerUserId, idempotencyKey,
+      operationType, errorCode, reason, rejectedAt, acknowledged);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RejectedOperation &&
+          other.id == this.id &&
+          other.ownerUserId == this.ownerUserId &&
+          other.idempotencyKey == this.idempotencyKey &&
+          other.operationType == this.operationType &&
+          other.errorCode == this.errorCode &&
+          other.reason == this.reason &&
+          other.rejectedAt == this.rejectedAt &&
+          other.acknowledged == this.acknowledged);
+}
+
+class RejectedOperationsCompanion extends UpdateCompanion<RejectedOperation> {
+  final Value<int> id;
+  final Value<int> ownerUserId;
+  final Value<String> idempotencyKey;
+  final Value<String> operationType;
+  final Value<String> errorCode;
+  final Value<String> reason;
+  final Value<DateTime> rejectedAt;
+  final Value<bool> acknowledged;
+  const RejectedOperationsCompanion({
+    this.id = const Value.absent(),
+    this.ownerUserId = const Value.absent(),
+    this.idempotencyKey = const Value.absent(),
+    this.operationType = const Value.absent(),
+    this.errorCode = const Value.absent(),
+    this.reason = const Value.absent(),
+    this.rejectedAt = const Value.absent(),
+    this.acknowledged = const Value.absent(),
+  });
+  RejectedOperationsCompanion.insert({
+    this.id = const Value.absent(),
+    required int ownerUserId,
+    required String idempotencyKey,
+    required String operationType,
+    required String errorCode,
+    required String reason,
+    required DateTime rejectedAt,
+    this.acknowledged = const Value.absent(),
+  })  : ownerUserId = Value(ownerUserId),
+        idempotencyKey = Value(idempotencyKey),
+        operationType = Value(operationType),
+        errorCode = Value(errorCode),
+        reason = Value(reason),
+        rejectedAt = Value(rejectedAt);
+  static Insertable<RejectedOperation> custom({
+    Expression<int>? id,
+    Expression<int>? ownerUserId,
+    Expression<String>? idempotencyKey,
+    Expression<String>? operationType,
+    Expression<String>? errorCode,
+    Expression<String>? reason,
+    Expression<DateTime>? rejectedAt,
+    Expression<bool>? acknowledged,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (ownerUserId != null) 'owner_user_id': ownerUserId,
+      if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
+      if (operationType != null) 'operation_type': operationType,
+      if (errorCode != null) 'error_code': errorCode,
+      if (reason != null) 'reason': reason,
+      if (rejectedAt != null) 'rejected_at': rejectedAt,
+      if (acknowledged != null) 'acknowledged': acknowledged,
+    });
+  }
+
+  RejectedOperationsCompanion copyWith(
+      {Value<int>? id,
+      Value<int>? ownerUserId,
+      Value<String>? idempotencyKey,
+      Value<String>? operationType,
+      Value<String>? errorCode,
+      Value<String>? reason,
+      Value<DateTime>? rejectedAt,
+      Value<bool>? acknowledged}) {
+    return RejectedOperationsCompanion(
+      id: id ?? this.id,
+      ownerUserId: ownerUserId ?? this.ownerUserId,
+      idempotencyKey: idempotencyKey ?? this.idempotencyKey,
+      operationType: operationType ?? this.operationType,
+      errorCode: errorCode ?? this.errorCode,
+      reason: reason ?? this.reason,
+      rejectedAt: rejectedAt ?? this.rejectedAt,
+      acknowledged: acknowledged ?? this.acknowledged,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (ownerUserId.present) {
+      map['owner_user_id'] = Variable<int>(ownerUserId.value);
+    }
+    if (idempotencyKey.present) {
+      map['idempotency_key'] = Variable<String>(idempotencyKey.value);
+    }
+    if (operationType.present) {
+      map['operation_type'] = Variable<String>(operationType.value);
+    }
+    if (errorCode.present) {
+      map['error_code'] = Variable<String>(errorCode.value);
+    }
+    if (reason.present) {
+      map['reason'] = Variable<String>(reason.value);
+    }
+    if (rejectedAt.present) {
+      map['rejected_at'] = Variable<DateTime>(rejectedAt.value);
+    }
+    if (acknowledged.present) {
+      map['acknowledged'] = Variable<bool>(acknowledged.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RejectedOperationsCompanion(')
+          ..write('id: $id, ')
+          ..write('ownerUserId: $ownerUserId, ')
+          ..write('idempotencyKey: $idempotencyKey, ')
+          ..write('operationType: $operationType, ')
+          ..write('errorCode: $errorCode, ')
+          ..write('reason: $reason, ')
+          ..write('rejectedAt: $rejectedAt, ')
+          ..write('acknowledged: $acknowledged')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppLocalDb extends GeneratedDatabase {
   _$AppLocalDb(QueryExecutor e) : super(e);
   $AppLocalDbManager get managers => $AppLocalDbManager(this);
@@ -2139,6 +2579,8 @@ abstract class _$AppLocalDb extends GeneratedDatabase {
   late final $CachedReviewsTable cachedReviews = $CachedReviewsTable(this);
   late final $SyncStateTable syncState = $SyncStateTable(this);
   late final $OutboxQueueTable outboxQueue = $OutboxQueueTable(this);
+  late final $RejectedOperationsTable rejectedOperations =
+      $RejectedOperationsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2148,7 +2590,8 @@ abstract class _$AppLocalDb extends GeneratedDatabase {
         cachedRegistrations,
         cachedReviews,
         syncState,
-        outboxQueue
+        outboxQueue,
+        rejectedOperations
       ];
 }
 
@@ -3241,6 +3684,229 @@ typedef $$OutboxQueueTableProcessedTableManager = ProcessedTableManager<
     ),
     OutboxQueueData,
     PrefetchHooks Function()>;
+typedef $$RejectedOperationsTableCreateCompanionBuilder
+    = RejectedOperationsCompanion Function({
+  Value<int> id,
+  required int ownerUserId,
+  required String idempotencyKey,
+  required String operationType,
+  required String errorCode,
+  required String reason,
+  required DateTime rejectedAt,
+  Value<bool> acknowledged,
+});
+typedef $$RejectedOperationsTableUpdateCompanionBuilder
+    = RejectedOperationsCompanion Function({
+  Value<int> id,
+  Value<int> ownerUserId,
+  Value<String> idempotencyKey,
+  Value<String> operationType,
+  Value<String> errorCode,
+  Value<String> reason,
+  Value<DateTime> rejectedAt,
+  Value<bool> acknowledged,
+});
+
+class $$RejectedOperationsTableFilterComposer
+    extends Composer<_$AppLocalDb, $RejectedOperationsTable> {
+  $$RejectedOperationsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get ownerUserId => $composableBuilder(
+      column: $table.ownerUserId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get idempotencyKey => $composableBuilder(
+      column: $table.idempotencyKey,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get operationType => $composableBuilder(
+      column: $table.operationType, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get errorCode => $composableBuilder(
+      column: $table.errorCode, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get reason => $composableBuilder(
+      column: $table.reason, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get rejectedAt => $composableBuilder(
+      column: $table.rejectedAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get acknowledged => $composableBuilder(
+      column: $table.acknowledged, builder: (column) => ColumnFilters(column));
+}
+
+class $$RejectedOperationsTableOrderingComposer
+    extends Composer<_$AppLocalDb, $RejectedOperationsTable> {
+  $$RejectedOperationsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get ownerUserId => $composableBuilder(
+      column: $table.ownerUserId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get idempotencyKey => $composableBuilder(
+      column: $table.idempotencyKey,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get operationType => $composableBuilder(
+      column: $table.operationType,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get errorCode => $composableBuilder(
+      column: $table.errorCode, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get reason => $composableBuilder(
+      column: $table.reason, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get rejectedAt => $composableBuilder(
+      column: $table.rejectedAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get acknowledged => $composableBuilder(
+      column: $table.acknowledged,
+      builder: (column) => ColumnOrderings(column));
+}
+
+class $$RejectedOperationsTableAnnotationComposer
+    extends Composer<_$AppLocalDb, $RejectedOperationsTable> {
+  $$RejectedOperationsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get ownerUserId => $composableBuilder(
+      column: $table.ownerUserId, builder: (column) => column);
+
+  GeneratedColumn<String> get idempotencyKey => $composableBuilder(
+      column: $table.idempotencyKey, builder: (column) => column);
+
+  GeneratedColumn<String> get operationType => $composableBuilder(
+      column: $table.operationType, builder: (column) => column);
+
+  GeneratedColumn<String> get errorCode =>
+      $composableBuilder(column: $table.errorCode, builder: (column) => column);
+
+  GeneratedColumn<String> get reason =>
+      $composableBuilder(column: $table.reason, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get rejectedAt => $composableBuilder(
+      column: $table.rejectedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get acknowledged => $composableBuilder(
+      column: $table.acknowledged, builder: (column) => column);
+}
+
+class $$RejectedOperationsTableTableManager extends RootTableManager<
+    _$AppLocalDb,
+    $RejectedOperationsTable,
+    RejectedOperation,
+    $$RejectedOperationsTableFilterComposer,
+    $$RejectedOperationsTableOrderingComposer,
+    $$RejectedOperationsTableAnnotationComposer,
+    $$RejectedOperationsTableCreateCompanionBuilder,
+    $$RejectedOperationsTableUpdateCompanionBuilder,
+    (
+      RejectedOperation,
+      BaseReferences<_$AppLocalDb, $RejectedOperationsTable, RejectedOperation>
+    ),
+    RejectedOperation,
+    PrefetchHooks Function()> {
+  $$RejectedOperationsTableTableManager(
+      _$AppLocalDb db, $RejectedOperationsTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RejectedOperationsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RejectedOperationsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RejectedOperationsTableAnnotationComposer(
+                  $db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<int> ownerUserId = const Value.absent(),
+            Value<String> idempotencyKey = const Value.absent(),
+            Value<String> operationType = const Value.absent(),
+            Value<String> errorCode = const Value.absent(),
+            Value<String> reason = const Value.absent(),
+            Value<DateTime> rejectedAt = const Value.absent(),
+            Value<bool> acknowledged = const Value.absent(),
+          }) =>
+              RejectedOperationsCompanion(
+            id: id,
+            ownerUserId: ownerUserId,
+            idempotencyKey: idempotencyKey,
+            operationType: operationType,
+            errorCode: errorCode,
+            reason: reason,
+            rejectedAt: rejectedAt,
+            acknowledged: acknowledged,
+          ),
+          createCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            required int ownerUserId,
+            required String idempotencyKey,
+            required String operationType,
+            required String errorCode,
+            required String reason,
+            required DateTime rejectedAt,
+            Value<bool> acknowledged = const Value.absent(),
+          }) =>
+              RejectedOperationsCompanion.insert(
+            id: id,
+            ownerUserId: ownerUserId,
+            idempotencyKey: idempotencyKey,
+            operationType: operationType,
+            errorCode: errorCode,
+            reason: reason,
+            rejectedAt: rejectedAt,
+            acknowledged: acknowledged,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (
+                    e.readTable<$RejectedOperationsTable, RejectedOperation>(
+                        table),
+                    BaseReferences<_$AppLocalDb, $RejectedOperationsTable,
+                        RejectedOperation>(db, table, e)
+                  ))
+              .toList(),
+          prefetchHooksCallback: null,
+        ));
+}
+
+typedef $$RejectedOperationsTableProcessedTableManager = ProcessedTableManager<
+    _$AppLocalDb,
+    $RejectedOperationsTable,
+    RejectedOperation,
+    $$RejectedOperationsTableFilterComposer,
+    $$RejectedOperationsTableOrderingComposer,
+    $$RejectedOperationsTableAnnotationComposer,
+    $$RejectedOperationsTableCreateCompanionBuilder,
+    $$RejectedOperationsTableUpdateCompanionBuilder,
+    (
+      RejectedOperation,
+      BaseReferences<_$AppLocalDb, $RejectedOperationsTable, RejectedOperation>
+    ),
+    RejectedOperation,
+    PrefetchHooks Function()>;
 
 class $AppLocalDbManager {
   final _$AppLocalDb _db;
@@ -3255,4 +3921,6 @@ class $AppLocalDbManager {
       $$SyncStateTableTableManager(_db, _db.syncState);
   $$OutboxQueueTableTableManager get outboxQueue =>
       $$OutboxQueueTableTableManager(_db, _db.outboxQueue);
+  $$RejectedOperationsTableTableManager get rejectedOperations =>
+      $$RejectedOperationsTableTableManager(_db, _db.rejectedOperations);
 }

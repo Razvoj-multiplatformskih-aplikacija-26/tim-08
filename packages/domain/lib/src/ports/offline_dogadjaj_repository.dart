@@ -53,6 +53,28 @@ final class OutboxStavka {
   });
 }
 
+final class OdbijenaOperacija {
+  final int id;
+  final KorisnikId vlasnikId;
+  final String idempotencyKey;
+  final String tipOperacije;
+  final String kodGreske;
+  final String razlog;
+  final DateTime odbijeno;
+  final bool potvrdjeno;
+
+  const OdbijenaOperacija({
+    required this.id,
+    required this.vlasnikId,
+    required this.idempotencyKey,
+    required this.tipOperacije,
+    required this.kodGreske,
+    required this.razlog,
+    required this.odbijeno,
+    required this.potvrdjeno,
+  });
+}
+
 abstract interface class OfflineDogadjajRepository {
   Stream<List<Dogadjaj>> pratiDogadjaje(KorisnikId korisnikId);
   Stream<List<Prijava>> pratiMojePrijave(KorisnikId korisnikId);
@@ -101,4 +123,13 @@ abstract interface class OfflineDogadjajRepository {
     required String kodGreske,
     required String razlog,
   });
+
+  Future<void> zabeleziOdbijenuOperaciju({
+    required OutboxStavka stavka,
+    required String kodGreske,
+    required String razlog
+  });
+
+  Stream<List<OdbijenaOperacija>> pratiOdbijeneOperacije(KorisnikId korisnikId);
+  Future<void> potvrdiOdbijenuOperaciju(int id);
 }
