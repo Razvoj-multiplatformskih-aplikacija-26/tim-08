@@ -81,7 +81,7 @@ Handler _withCors(Handler next) => (request) async {
       headers['access-control-allow-methods'] = [
         'GET, POST, PATCH, DELETE, OPTIONS',
       ];
-      headers['access-control-allow-headers'] = ['Authorization, Content-Type'];
+      headers['access-control-allow-headers'] = ['Authorization, Content-Type, Idempotency-Key'];
     }),
   );
 };

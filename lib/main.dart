@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:async';
+
 import 'package:api_client/api_client.dart';
 import 'session_gate.dart';
 import 'public_reputation.dart';
@@ -7,11 +10,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:domain/domain.dart';
 import 'package:blocs/blocs.dart';
-import 'rejected_operations_badge.dart';
+import 'package:drift/drift.dart' show LazyDatabase, QueryExecutor;
+
 import 'package:local_db/local_db.dart';
 import 'package:drift/native.dart';
-import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:path/path.dart' as p;
+import 'rejected_operations.dart';
 
 void main() {
   runApp(const MainApp());
@@ -157,10 +162,24 @@ class DetaljiDogadjajaScreen extends StatelessWidget {
                 );
 
                 if (potvrda == true && context.mounted) {
-                  context.read<DogadjajBloc>().add(
-                    OtkaziPrijavuEvent(prijavaId: mojaAktivnaPrijava!.id),
+                  final store = context.read<OfflineDogadjajRepository>();
+                  final key = 'cancel_${korisnik.id.value}_${mojaAktivnaPrijava!.id.value}_${DateTime.now().microsecondsSinceEpoch}';
+                  await store.otkaziPrijavuOffline(
+                    korisnikId: korisnik.id,
+                    prijavaId: mojaAktivnaPrijava.id,
+                    idempotencyKey: key,
+                    payloadJson: '',
+                    payloadHash: '',
+                  );
+                if (context.mounted) {
+                  unawaited(MainApp.of(context)?._syncRunner?.flushForUser(korisnik.id));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Prijava je otkazana i sačuvana za slanje.'),
+                    ),
                   );
                 }
+              }
               },
             ),
           );
@@ -678,11 +697,33 @@ class _FormaRecenzijeWidgetState extends State<FormaRecenzijeWidget> {
 class MainAppState extends State<MainApp> {
   ThemeMode _themeMode = ThemeMode.dark;
   late final AppLocalDb _localDb;
+  OutboxSyncRunner? _syncRunner;
+  Timer? _syncTimer;
 
   @override
   void initState() {
     super.initState();
     _localDb = AppLocalDb(_openConnection());
+  }
+
+  void _ensureSyncRunner(ApiClient client, Korisnik actor) {
+    if (_syncRunner != null) return;
+    _syncRunner = OutboxSyncRunner(
+      store: _localDb,
+      client: client,
+      policy: const OutboxRetryPolicy(),
+    );
+    unawaited(_syncRunner!.flushForUser(actor.id));
+    _syncTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => unawaited(_syncRunner?.flushForUser(actor.id)),
+    );
+  }
+
+  void _stopSyncRunner() {
+    _syncTimer?.cancel();
+    _syncTimer = null;
+    _syncRunner = null;
   }
 
   QueryExecutor _openConnection() {
@@ -695,6 +736,7 @@ class MainAppState extends State<MainApp> {
 
   @override
   void dispose() {
+    _stopSyncRunner();
     _localDb.close();
     super.dispose();
   }
@@ -709,47 +751,61 @@ class MainAppState extends State<MainApp> {
 
   @override
   Widget build(BuildContext context) => SessionGate(
-    onSessionClosed: () => _router.go('/'),
-    builder: (client, actor) => MultiRepositoryProvider(
-      providers: [
-        RepositoryProvider<OfflineDogadjajRepository>.value(
-          value: _localDb,
-        ),
-      ],
-      child: BlocProvider(
-        key: ValueKey(actor.id.value),
-        create: (context) => DogadjajBloc(
-          repository: RemoteDogadjajRepository(client: client),
-          prijavaRepository: RemotePrijavaRepository(client: client),
-          recenzijaRepository: RemoteRecenzijaRepository(client: client),
-          trenutniKorisnik: actor,
-          ucitajKorisnika: actor.uloga == UlogaKorisnika.host
-              ? client.currentUser
-              : null,
-        )..add(const UcitajDogadjajeEvent()),
-        child: MaterialApp.router(
-          title: 'Sistem za zakazivanje dogadjaja',
-          theme: ThemeData(
-            colorScheme: ColorScheme.fromSeed(
-              seedColor: Colors.blue,
-              brightness: Brightness.light,
-            ),
-            useMaterial3: true,
+    onSessionClosed: () {
+      _stopSyncRunner();
+      _router.go('/');
+    },
+    onClearCache: (korisnikId) => _localDb.obrisiKesKorisnika(korisnikId),
+    hasPendingOutbox: (korisnikId) async {
+      final pending = await _localDb.spremneStavkeZaSlanje(
+        korisnikId,
+        sada: DateTime.now().toUtc(),
+      );
+      return pending.isNotEmpty;
+    },
+    builder: (client, actor) {
+      _ensureSyncRunner(client, actor);
+      return MultiRepositoryProvider(
+        providers: [
+          RepositoryProvider<OfflineDogadjajRepository>.value(
+            value: _localDb,
           ),
-          darkTheme: ThemeData(
-            colorScheme: ColorScheme.fromSeed(
-              seedColor: Colors.blue,
-              brightness: Brightness.dark,
+        ],
+        child: BlocProvider(
+          key: ValueKey(actor.id.value),
+          create: (context) => DogadjajBloc(
+            repository: RemoteDogadjajRepository(client: client),
+            prijavaRepository: RemotePrijavaRepository(client: client),
+            recenzijaRepository: RemoteRecenzijaRepository(client: client),
+            trenutniKorisnik: actor,
+            ucitajKorisnika: actor.uloga == UlogaKorisnika.host
+                ? client.currentUser
+                : null,
+          )..add(const UcitajDogadjajeEvent()),
+          child: MaterialApp.router(
+            title: 'Sistem za zakazivanje dogadjaja',
+            theme: ThemeData(
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: Colors.blue,
+                brightness: Brightness.light,
+              ),
+              useMaterial3: true,
             ),
-            useMaterial3: true,
+            darkTheme: ThemeData(
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: Colors.blue,
+                brightness: Brightness.dark,
+              ),
+              useMaterial3: true,
+            ),
+            themeMode: _themeMode,
+            debugShowCheckedModeBanner: false,
+            routerConfig: _router,
+            builder: (context, child) => EventActionFeedback(child: child!),
           ),
-          themeMode: _themeMode,
-          debugShowCheckedModeBanner: false,
-          routerConfig: _router,
-          builder: (context, child) => EventActionFeedback(child: child!),
         ),
-      ),
-    ),
+      );
+    },
   );
 }
 
@@ -778,6 +834,80 @@ class ListaDogadjajaScreen extends StatefulWidget {
 class _ListaDogadjajaScreenState extends State<ListaDogadjajaScreen> {
   double? _minimalnaReputacija;
 
+  Widget _buildSyncBanner(BuildContext context) {
+    final actorId = context.read<DogadjajBloc>().trenutniKorisnik.id;
+    return StreamBuilder<SyncMeta>(
+      stream: widget.store.pratiSyncMeta(actorId),
+      builder: (context, syncSnap) {
+        final meta = syncSnap.data ?? const SyncMeta(status: StatusVeze.offline);
+        final isOnline = meta.status == StatusVeze.online;
+        final isError = meta.status == StatusVeze.greskaOsvezavanja;
+
+        final color = isOnline
+            ? Colors.green.shade800
+            : isError
+                ? Colors.orange.shade800
+                : Colors.grey.shade800;
+
+        final timeText = meta.poslednjeUspeh == null
+            ? 'Nije još osveženo'
+            : 'Poslednje osvežavanje: '
+                '${meta.poslednjeUspeh!.toLocal().hour.toString().padLeft(2, '0')}:'
+                '${meta.poslednjeUspeh!.toLocal().minute.toString().padLeft(2, '0')}';
+
+        final statusText = isOnline
+            ? 'Na mreži'
+            : isError
+                ? 'Greška: ${meta.razlogGreske ?? "nepoznata"}'
+                : 'Bez mreže';
+
+        return Container(
+          width: double.infinity,
+          color: color,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            children: [
+              Icon(
+                isOnline
+                    ? Icons.cloud_done
+                    : isError
+                        ? Icons.cloud_off
+                        : Icons.wifi_off,
+                size: 16,
+                color: Colors.white,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '$statusText • $timeText',
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              StreamBuilder<List<OutboxStavka>>(
+                stream: widget.store.pratiOutbox(actorId),
+                builder: (context, outboxSnap) {
+                  final pendingCount = (outboxSnap.data ?? [])
+                      .where((s) => s.stanje != OutboxStanje.odbijeno)
+                      .length;
+                  if (pendingCount == 0) return const SizedBox.shrink();
+                  return Text(
+                    'Na čekanju: $pendingCount',
+                    style: const TextStyle(
+                      color: Colors.amberAccent,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -791,10 +921,12 @@ class _ListaDogadjajaScreenState extends State<ListaDogadjajaScreen> {
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Osveži',
-            onPressed: () =>
-                context.read<DogadjajBloc>().add(const UcitajDogadjajeEvent()),
+            onPressed: () {
+              final actorId = context.read<DogadjajBloc>().trenutniKorisnik.id;
+              MainApp.of(context)?._syncRunner?.flushForUser(actorId);
+              context.read<DogadjajBloc>().add(const UcitajDogadjajeEvent());
+            },
           ),
-          // Promena teme
           IconButton(
             icon: const Icon(Icons.people_outline),
             tooltip: 'Reputacije',
@@ -811,14 +943,11 @@ class _ListaDogadjajaScreenState extends State<ListaDogadjajaScreen> {
             icon: const Icon(Icons.brightness_6),
             onPressed: () => MainApp.of(context)?.toggleTheme(),
           ),
-
-          // Otvaranje filtera
           IconButton(
             icon: const Icon(Icons.filter_list),
             tooltip: 'Filtriraj po reputaciji hosta',
             onPressed: () async {
               final double? rezultat = await context.push<double>('/filter');
-
               if (rezultat != null && mounted) {
                 setState(() {
                   _minimalnaReputacija = rezultat;
@@ -826,8 +955,6 @@ class _ListaDogadjajaScreenState extends State<ListaDogadjajaScreen> {
               }
             },
           ),
-
-          // Uklanjanje aktivnog filtera
           if (_minimalnaReputacija != null)
             IconButton(
               icon: const Icon(Icons.filter_alt_off),
@@ -838,7 +965,6 @@ class _ListaDogadjajaScreenState extends State<ListaDogadjajaScreen> {
                 });
               },
             ),
-
           BlocBuilder<DogadjajBloc, DogadjajState>(
             builder: (context, state) {
               if (!mozeKreiratiDogadjaj(
@@ -860,142 +986,129 @@ class _ListaDogadjajaScreenState extends State<ListaDogadjajaScreen> {
           ),
         ],
       ),
+      body: Column(
+        children: [
+          _buildSyncBanner(context),
+          Expanded(
+            child: BlocBuilder<DogadjajBloc, DogadjajState>(
+              builder: (context, state) {
+                if (state is DogadjajiLoading) {
+                  return const Center(child: CircularProgressIndicator());
+                }
 
-      body: BlocBuilder<DogadjajBloc, DogadjajState>(
-        builder: (context, state) {
-          //ucitavanje
-          if (state is DogadjajiLoading) {
-            return const Center(child: CircularProgressIndicator());
-          }
+                if (state is DogadjajiError) {
+                  return Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.error_outline,
+                            size: 60, color: Colors.red),
+                        const SizedBox(height: 16),
+                        Text(
+                          state.poruka,
+                          style: const TextStyle(fontSize: 16),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 16),
+                        ElevatedButton.icon(
+                          onPressed: () {
+                            context.read<DogadjajBloc>().add(
+                                  const UcitajDogadjajeEvent(),
+                                );
+                          },
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Pokušaj ponovo'),
+                        ),
+                      ],
+                    ),
+                  );
+                }
 
-          //greska
-          if (state is DogadjajiError) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.error_outline, size: 60, color: Colors.red),
-                  const SizedBox(height: 16),
+                if (state is DogadjajiEmpty) {
+                  return const Center(
+                    child: Text(
+                      'Nema dostupnih događaja.',
+                      style: TextStyle(fontSize: 18),
+                    ),
+                  );
+                }
 
-                  Text(
-                    state.poruka,
-                    style: const TextStyle(fontSize: 16),
-                    textAlign: TextAlign.center,
-                  ),
+                if (state is DogadjajiLoaded) {
+                  final dogadjaji = state.dogadjaji.where((d) {
+                    if (_minimalnaReputacija == null) return true;
+                    return d.hostReputacija >= _minimalnaReputacija!;
+                  }).toList();
 
-                  const SizedBox(height: 16),
+                  if (dogadjaji.isEmpty) {
+                    return Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.filter_alt_off,
+                            size: 50,
+                            color: Colors.grey,
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'Nema događaja sa reputacijom hosta '
+                            'najmanje ${_minimalnaReputacija!.toStringAsFixed(1)}.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 16),
+                          ),
+                          const SizedBox(height: 16),
+                          ElevatedButton(
+                            onPressed: () {
+                              setState(() {
+                                _minimalnaReputacija = null;
+                              });
+                            },
+                            child: const Text('Ukloni filter'),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
 
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      context.read<DogadjajBloc>().add(
-                        const UcitajDogadjajeEvent(),
+                  return ListView.builder(
+                    itemCount: dogadjaji.length,
+                    itemBuilder: (context, index) {
+                      final d = dogadjaji[index];
+                      return Card(
+                        margin: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        child: ListTile(
+                          title: Text(
+                            d.naziv,
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Text(
+                            'Kapacitet: ${d.kapacitet} | '
+                            'Reputacija: ${d.hostReputacija}',
+                          ),
+                          trailing: Chip(
+                            label: Text(
+                              d.stanje.naziv,
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                            backgroundColor: d.stanje.boja,
+                          ),
+                          onTap: () {
+                            context.push('/detalji', extra: {'dogadjaj': d});
+                          },
+                        ),
                       );
                     },
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Pokušaj ponovo'),
-                  ),
-                ],
-              ),
-            );
-          }
+                  );
+                }
 
-          //prazna lista
-          if (state is DogadjajiEmpty) {
-            return const Center(
-              child: Text(
-                'Nema dostupnih događaja.',
-                style: TextStyle(fontSize: 18),
-              ),
-            );
-          }
-
-          //ucitani podaci
-          if (state is DogadjajiLoaded) {
-            //le filter
-            final dogadjaji = state.dogadjaji.where((d) {
-              if (_minimalnaReputacija == null) {
-                return true;
-              }
-
-              return d.hostReputacija >= _minimalnaReputacija!;
-            }).toList();
-
-            //ako nista nema
-            if (dogadjaji.isEmpty) {
-              return Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(
-                      Icons.filter_alt_off,
-                      size: 50,
-                      color: Colors.grey,
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    Text(
-                      'Nema događaja sa reputacijom hosta '
-                      'najmanje ${_minimalnaReputacija!.toStringAsFixed(1)}.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 16),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    ElevatedButton(
-                      onPressed: () {
-                        setState(() {
-                          _minimalnaReputacija = null;
-                        });
-                      },
-                      child: const Text('Ukloni filter'),
-                    ),
-                  ],
-                ),
-              );
-            }
-
-            return ListView.builder(
-              itemCount: dogadjaji.length,
-              itemBuilder: (context, index) {
-                final d = dogadjaji[index];
-
-                return Card(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  child: ListTile(
-                    title: Text(
-                      d.naziv,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-
-                    subtitle: Text(
-                      'Kapacitet: ${d.kapacitet} | '
-                      'Reputacija: ${d.hostReputacija}',
-                    ),
-
-                    trailing: Chip(
-                      label: Text(
-                        d.stanje.naziv,
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      backgroundColor: d.stanje.boja,
-                    ),
-
-                    onTap: () {
-                      context.push('/detalji', extra: {'dogadjaj': d});
-                    },
-                  ),
-                );
+                return const SizedBox.shrink();
               },
-            );
-          }
-
-          return const SizedBox.shrink();
-        },
+            ),
+          ),
+        ],
       ),
     );
   }

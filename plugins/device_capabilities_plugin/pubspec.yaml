@@ -1,0 +1,22 @@
+name: device_capabilities_plugin
+description: Native plugin za čitanje mogućnosti i stanja uređaja (KT3).
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.7.0
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  domain:
+    path: ../../packages/domain
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.tim08.device_capabilities_plugin
+        pluginClass: DeviceCapabilitiesPlugin

@@ -13,13 +13,17 @@ class SessionGate extends StatefulWidget {
   const SessionGate({
     super.key,
     this.backoffice = false,
-    this.onSessionClosed,
     required this.builder,
+    this.onSessionClosed,
+    this.onClearCache,
+    this.hasPendingOutbox,
   });
 
   final bool backoffice;
   final VoidCallback? onSessionClosed;
   final Widget Function(ApiClient client, Korisnik actor) builder;
+  final Future<void> Function(KorisnikId korisnikId)? onClearCache;
+  final Future<bool> Function(KorisnikId korisnikId)? hasPendingOutbox;
 
   static SessionGateState of(BuildContext context) =>
       context.findAncestorStateOfType<SessionGateState>()!;
@@ -140,21 +144,41 @@ class SessionGateState extends State<SessionGate> {
   }
 
   Future<void> signOut() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    String? message;
-    try {
-      if (_client.hasSession) await _client.logout();
-    } on ApiHttpException catch (error) {
-      message = error.toString();
-    } finally {
-      await _clear(message);
+  final actor = _actor;
+  if (actor != null && widget.hasPendingOutbox != null) {
+    final hasPending = await widget.hasPendingOutbox!(actor.id);
+    if (hasPending && mounted) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Neposlate operacije'),
+          content: const Text(
+            'Imate operacije koje još nisu poslate na server. '
+            'Ostaće sačuvane za vaš nalog dok se ponovo ne prijavite. '
+            'Želite li da se odjavite?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Odustani'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Odjavi se'),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true) return;
     }
   }
+  await _clear(null);
+}
 
   Future<void> _clear(String? message) async {
     _expiry?.cancel();
     _client.clearAccessToken();
+    final previousActor = _actor;
     if (mounted) {
       widget.onSessionClosed?.call();
       setState(() {
@@ -162,6 +186,9 @@ class SessionGateState extends State<SessionGate> {
         _message = message;
         _busy = true;
       });
+    }
+    if (previousActor != null && widget.onClearCache != null) {
+      await widget.onClearCache!(previousActor.id);
     }
     try {
       await _store.clear();

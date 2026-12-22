@@ -6,6 +6,7 @@ import 'package:api_mapping/api_mapping.dart';
 import 'package:domain/domain.dart';
 import 'package:postgres/postgres.dart';
 import 'package:relic/relic.dart';
+import 'package:cryptography/cryptography.dart';
 
 import '../auth/auth_service.dart';
 import '../database/app_database.dart';
@@ -24,6 +25,105 @@ class EventRoutes {
     FROM events e
     JOIN users u ON u.id = e.host_id
   ''';
+
+  Future<String> _hashBody(String rawBody) async {
+  final digest = await Sha256().hash(utf8.encode(rawBody));
+  return digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+}
+
+String? _idempotencyKey(Request request) {
+  final values = request.headers['idempotency-key'];
+  if (values == null || values.isEmpty) return null;
+  final key = values.first.trim();
+  return key.isEmpty ? null : key;
+}
+
+Future<Response> _withIdempotency({
+  required Request request,
+  required Korisnik user,
+  required String method,
+  required String path,
+  required String rawBody,
+  required Future<Response> Function() action,
+  Duration ttl = const Duration(hours: 24),
+}) async {
+  final key = _idempotencyKey(request);
+  if (key == null) return action();
+
+  final requestHash = await _hashBody(rawBody);
+
+  final existing = await database.pool.execute(
+    Sql.named('''
+      SELECT request_hash, status_code, response_body
+      FROM idempotency_keys
+      WHERE owner_user_id = @user
+        AND idempotency_key = @key
+        AND expires_at > NOW()
+    '''),
+    parameters: {'user': user.id.value, 'key': key},
+  );
+
+  if (existing.isNotEmpty) {
+    final row = existing.first;
+    final storedHash = row[0] as String;
+    if (storedHash != requestHash) {
+      return _json(
+        409,
+        const ApiErrorDto(code: 'IDEMPOTENCY_CONFLICT').toJson(),
+      );
+    }
+    final statusCode = row[1] as int;
+    final responseBody = row[2] as String;
+    return Response(
+      statusCode,
+      body: Body.fromString(responseBody, mimeType: MimeType.json),
+    );
+  }
+
+  final response = await action();
+  final responseBody = await response.readAsString();
+
+  await database.pool.execute(
+    Sql.named('''
+      INSERT INTO idempotency_keys (
+        owner_user_id,
+        idempotency_key,
+        method,
+        path,
+        request_hash,
+        status_code,
+        response_body,
+        expires_at
+      )
+      VALUES (
+        @user,
+        @key,
+        @method,
+        @path,
+        @hash,
+        @status,
+        @body,
+        @expiresAt
+      )
+      ON CONFLICT (owner_user_id, idempotency_key) DO NOTHING
+    '''),
+    parameters: {
+      'user': user.id.value,
+      'key': key,
+      'method': method,
+      'path': path,
+      'hash': requestHash,
+      'status': response.statusCode,
+      'body': responseBody,
+      'expiresAt': DateTime.now().toUtc().add(ttl),
+    },
+  );
+
+  return Response(
+    response.statusCode,
+    body: Body.fromString(responseBody, mimeType: MimeType.json),
+  );
+}
 
   void register(RelicApp app) {
     const event = '${ApiRoutes.events}/:id';
@@ -159,37 +259,46 @@ class EventRoutes {
   }
 
   Future<Response> _cancelRegistration(Request request) async {
-    final user = await auth.requireUser(request);
-    final id = _id(request);
-    await database.pool.runTx((tx) async {
-      final rows = await tx.execute(
-        Sql.named(
-          'SELECT $_registrationColumns FROM registrations WHERE id = @id',
-        ),
-        parameters: {'id': id},
-      );
-      if (rows.isEmpty) {
-        throw const AuthException('REGISTRATION_NOT_FOUND', 404);
-      }
-      final registration = _registration(rows.single);
-      final domainRegistration = prijavaFromApi(registration);
-      if (domainRegistration.korisnikId == user.id &&
-          domainRegistration.status == StatusPrijave.otkazana) {
-        return;
-      }
-      if (!mozeOtkazatiPrijavu(user, domainRegistration)) {
-        throw const AuthException('FORBIDDEN', 403);
-      }
-      await _find(tx, registration.eventId, lock: true);
-      await tx.execute(
-        Sql.named(
-          "UPDATE registrations SET status = 'CANCELLED' WHERE id = @id AND status = 'ACTIVE' RETURNING id",
-        ),
-        parameters: {'id': id},
-      );
-    });
-    return Response.noContent();
-  }
+  final user = await auth.requireUser(request);
+  final id = _id(request);
+  return _withIdempotency(
+    request: request,
+    user: user,
+    method: 'DELETE',
+    path: '/api/v1/registrations/$id',
+    rawBody: '',
+    action: () async {
+      await database.pool.runTx((tx) async {
+        final rows = await tx.execute(
+          Sql.named(
+            'SELECT $_registrationColumns FROM registrations WHERE id = @id',
+          ),
+          parameters: {'id': id},
+        );
+        if (rows.isEmpty) {
+          throw const AuthException('REGISTRATION_NOT_FOUND', 404);
+        }
+        final registration = _registration(rows.single);
+        final domainRegistration = prijavaFromApi(registration);
+        if (domainRegistration.korisnikId == user.id &&
+            domainRegistration.status == StatusPrijave.otkazana) {
+          return;
+        }
+        if (!mozeOtkazatiPrijavu(user, domainRegistration)) {
+          throw const AuthException('FORBIDDEN', 403);
+        }
+        await _find(tx, registration.eventId, lock: true);
+        await tx.execute(
+          Sql.named(
+            "UPDATE registrations SET status = 'CANCELLED' WHERE id = @id AND status = 'ACTIVE' RETURNING id",
+          ),
+          parameters: {'id': id},
+        );
+      });
+      return Response.noContent();
+    },
+  );
+}
 
   Future<Response> _reviews(Request request, [int? id]) async {
     if (id != null) {

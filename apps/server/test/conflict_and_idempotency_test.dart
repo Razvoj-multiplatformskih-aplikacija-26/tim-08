@@ -1,31 +1,142 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:test/test.dart';
 
-// Pretpostavka: koristiš postojeći test helper koji diže test server / bazu
-// i vraća `baseUrl`, `tokenHost`, `tokenUserA`, `tokenUserB`.
+final baseUrl = Platform.environment['API_BASE_URL'] ?? 'http://localhost:8080';
+
+Future<({int status, String body})> _send(
+  String method,
+  String path, {
+  String? token,
+  String? idempotencyKey,
+  Map<String, Object?>? jsonBody,
+}) async {
+  final client = HttpClient();
+  try {
+    final uri = Uri.parse('$baseUrl$path');
+    final request = await client.openUrl(method, uri);
+    if (token != null) {
+      request.headers.set('Authorization', 'Bearer $token');
+    }
+    if (idempotencyKey != null) {
+      request.headers.set('Idempotency-Key', idempotencyKey);
+    }
+    if (jsonBody != null) {
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode(jsonBody));
+    }
+    final response = await request.close();
+    final body = await response.transform(utf8.decoder).join();
+    return (status: response.statusCode, body: body);
+  } finally {
+    client.close();
+  }
+}
 
 void main() {
+  // Postavi ove vrednosti preko environment promenljivih ili zameni sa seed podacima
+  final tokenHost = Platform.environment['TEST_HOST_TOKEN'] ?? '';
+  final tokenUserA = Platform.environment['TEST_USER_A_TOKEN'] ?? '';
+  final tokenUserB = Platform.environment['TEST_USER_B_TOKEN'] ?? '';
+
   group('KT3 Stavka 3 - Sukob i ista namera', () {
-    test('Sukob (first-writer-wins): dupla recenzija vraća 409', () async {
-      // 1. Korisnik A uspešno šalje recenziju sa ključem K1 -> 201
-      // 2. Korisnik A (ili drugi uređaj sa novim ključem K2) ponovo šalje recenziju -> 409 DUPLICATE_REVIEW
-      // 3. U bazi ostaje samo prva recenzija.
-    });
-
-    test('Sukob: smanjenje kapaciteta ispod aktivnih prijava vraća 409', () async {
-      // 1. Događaj ima kapacitet 2, prijave se User A i User B -> 201, 201
-      // 2. Host pošalje PATCH /capacity = 1 -> 409
-      // 3. Kapacitet u bazi ostaje 2.
-    });
-
     test('Ista namera: dva otkazivanja iste prijave daju isti ishod (204)', () async {
-      // 1. User A pošalje DELETE /api/v1/registrations/:id sa ključem K3 -> 204
-      // 2. Drugi uređaj pošalje isti DELETE sa istim ključem K3 -> 204
-      // 3. Prijava je CANCELLED, nema duple promene ni greške.
+      final regId = Platform.environment['TEST_CANCEL_REG_ID'];
+      if (tokenUserA.isEmpty || regId == null) {
+        markTestSkipped('Postavi TEST_USER_A_TOKEN i TEST_CANCEL_REG_ID');
+        return;
+      }
+
+      final key = 'cancel-test-${DateTime.now().microsecondsSinceEpoch}';
+
+      final r1 = await _send(
+        'DELETE',
+        '/api/v1/registrations/$regId',
+        token: tokenUserA,
+        idempotencyKey: key,
+      );
+      expect(r1.status, 204);
+
+      final r2 = await _send(
+        'DELETE',
+        '/api/v1/registrations/$regId',
+        token: tokenUserA,
+        idempotencyKey: key,
+      );
+      expect(r2.status, 204);
+    });
+
+    test('Sukob (first-writer-wins): dupla recenzija vraća 409', () async {
+      final eventId = Platform.environment['TEST_COMPLETED_EVENT_ID'];
+      if (tokenUserA.isEmpty || eventId == null) {
+        markTestSkipped('Postavi TEST_USER_A_TOKEN i TEST_COMPLETED_EVENT_ID');
+        return;
+      }
+
+      final now = DateTime.now().microsecondsSinceEpoch;
+      final r1 = await _send(
+        'POST',
+        '/api/v1/events/$eventId/reviews',
+        token: tokenUserA,
+        idempotencyKey: 'review-k1-$now',
+        jsonBody: {'rating': 5, 'comment': 'Odličan događaj, sve preporuke!'},
+      );
+      expect(r1.status, 201);
+
+      final r2 = await _send(
+        'POST',
+        '/api/v1/events/$eventId/reviews',
+        token: tokenUserA,
+        idempotencyKey: 'review-k2-$now',
+        jsonBody: {'rating': 3, 'comment': 'Drugi pokušaj sa novim ključem.'},
+      );
+      expect(r2.status, 409);
+      expect(r2.body, contains('DUPLICATE_REVIEW'));
     });
 
     test('Idempotency konflikt: isti ključ sa različitim telom vraća 409', () async {
-      // 1. User A pošalje POST .../reviews sa K4 i rating=5 -> 201
-      // 2. Ponovi POST .../reviews sa K4 i rating=1 -> 409
+      final eventId = Platform.environment['TEST_COMPLETED_EVENT_ID_2'];
+      if (tokenUserB.isEmpty || eventId == null) {
+        markTestSkipped('Postavi TEST_USER_B_TOKEN i TEST_COMPLETED_EVENT_ID_2');
+        return;
+      }
+
+      final key = 'review-conflict-${DateTime.now().microsecondsSinceEpoch}';
+      final r1 = await _send(
+        'POST',
+        '/api/v1/events/$eventId/reviews',
+        token: tokenUserB,
+        idempotencyKey: key,
+        jsonBody: {'rating': 5, 'comment': 'Prva verzija recenzije.'},
+      );
+      expect(r1.status, 201);
+
+      final r2 = await _send(
+        'POST',
+        '/api/v1/events/$eventId/reviews',
+        token: tokenUserB,
+        idempotencyKey: key,
+        jsonBody: {'rating': 1, 'comment': 'Izmenjeno telo sa istim ključem.'},
+      );
+      expect(r2.status, 409);
+      expect(r2.body, contains('IDEMPOTENCY_CONFLICT'));
+    });
+
+    test('Sukob: smanjenje kapaciteta ispod aktivnih prijava vraća 409', () async {
+      final eventId = Platform.environment['TEST_CAPACITY_EVENT_ID'];
+      if (tokenHost.isEmpty || eventId == null) {
+        markTestSkipped('Postavi TEST_HOST_TOKEN i TEST_CAPACITY_EVENT_ID');
+        return;
+      }
+
+      final r = await _send(
+        'PATCH',
+        '/api/v1/events/$eventId/capacity',
+        token: tokenHost,
+        jsonBody: {'capacity': 1},
+      );
+      expect(r.status, 409);
     });
   });
 }
