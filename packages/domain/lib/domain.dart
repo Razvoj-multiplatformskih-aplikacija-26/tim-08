@@ -12,3 +12,5 @@ export 'src/rules/dozvole.dart';
 export 'src/ports/prijava_repository.dart';
 export 'src/rules/reputacija.dart';
 export 'src/ports/recenzija_repository.dart';
+export 'src/rules/outbox_retry_policy.dart';
+export 'src/ports/offline_dogadjaj_repository.dart';

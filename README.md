@@ -9,16 +9,26 @@ Host ana@example.com ana12345
 Host dragan@example.com dragan12345
 Moderator moderator@example.com moderator12345
 
+**Koji klijent radi bez mreže?**
 
-Aplikacija za planiranje događaja, koja koristi sistem reputacije za host i za goste da proceni stvarnu dolaznost unapred kao i kvalitet događaja.
+**Mobilna aplikacija** je bila izabrana kao offline client jer korisnik unosi plan dogadjaja i svoje prijave na teren ili lokaciju sa slabim signalom. Desktop Backoffice nije izabran zato što adminske funkcije, kao što su menjanje reputacije dogadjaja, banovanje naloga i ukidanje događaja nad centralnim stanjem, bi trebalo da budu obavljene u bilo kom trenutku, uz obzir da je backoffice aplikacije stalno povezan na internet.
+
+Korisnik, tj posetilac dogadjaja, je tipično taj koji će jako često biti u nekoj lokaciji bez/sa vrlo slabim signalom u trajanju do nekoliko sati.
+
+Korisnik, dok je u offline "režimu", bi trebalo da vidi keširane dogadjaje i njihove detalje.
+
+
+
+
+**Aplikacija za planiranje događaja, koja koristi sistem reputacije za host i za goste da proceni stvarnu dolaznost unapred kao i kvalitet događaja.**
 
 
 
 Tim:
 
-Viktor Markovic 104/24 SI
+Viktor Marković 104/24 SI
 
-Ognjen Bruksanin 128/24 SI
+Ognjen Brkušanin 128/24 SI
 
 
 Uloge:
@@ -85,3 +95,4 @@ Bez prijave na sistem posetiocima je dostupam:
 - Pregled javnih događaja
 
 - Pregled reputacija hostova i korisnika
+

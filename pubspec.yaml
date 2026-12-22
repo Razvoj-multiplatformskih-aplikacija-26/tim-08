@@ -12,6 +12,7 @@ workspace:
   - packages/api_contract
   - packages/api_mapping
   - packages/api_client
+  - packages/local_db
   - apps/server
 
 
@@ -27,6 +28,7 @@ dependencies:
   flutter_bloc: ^8.1.6
   equatable: ^2.1.0
   go_router: ^13.2.5
+  drift: ^2.20.0
 
 
 dev_dependencies:

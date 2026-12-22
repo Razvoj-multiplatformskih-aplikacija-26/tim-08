@@ -291,4 +291,60 @@ class ApiClient extends ApiHttpClient {
       clearAccessToken();
     }
   }
+  Future<http.Response> sendIdempotent({
+    required String method,
+    required String path,
+    required String idempotencyKey,
+    String? bodyJson,
+  }) async {
+    final uri = baseUri.resolve(path.startsWith('/') ? path.substring(1) : path);
+    final request = http.Request(method, uri);
+    request.headers.addAll({
+      ..._headers(),
+      'Idempotency-Key': idempotencyKey,
+    });
+    if (bodyJson != null) {
+      request.body = bodyJson;
+    }
+
+    final token = _accessToken;
+    final http.Response response;
+    try {
+      response = await _client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 8));
+    } on TimeoutException {
+      throw ApiHttpClient._unavailable;
+    } on http.ClientException {
+      throw ApiHttpClient._unavailable;
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      Object? decoded;
+      if (response.body.isNotEmpty) {
+        try {
+          decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        } on FormatException {
+          decoded = null;
+        }
+      }
+      final errorDto =
+          (decoded is Map<String, dynamic> && decoded.containsKey('code'))
+              ? ApiErrorDto.fromJson(decoded)
+              : ApiErrorDto(
+                  code: 'HTTP_ERROR',
+                  details: {'status': response.statusCode},
+                );
+      final exception = ApiHttpException(apiErrorToDomain(errorDto));
+      if (token != null &&
+          token == _accessToken &&
+          (response.statusCode == 401 || errorDto.code == 'ACCOUNT_BANNED')) {
+        onSessionRejected?.call(exception);
+      }
+      throw exception;
+    }
+
+    return response;
+  }
 }
