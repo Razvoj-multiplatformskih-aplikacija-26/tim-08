@@ -17,6 +17,7 @@ import 'package:drift/native.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'rejected_operations.dart';
+import 'package:device_capabilities_plugin/device_capabilities_plugin.dart';
 
 void main() {
   runApp(const MainApp());
@@ -908,6 +909,43 @@ class _ListaDogadjajaScreenState extends State<ListaDogadjajaScreen> {
     );
   }
 
+  Future<void> _showDeviceCapabilitiesDialog(BuildContext context) async {
+  const plugin = DeviceCapabilitiesPlugin();
+  final capabilities = await plugin.getCapabilities();
+
+  if (!context.mounted) return;
+
+  final model = capabilities.deviceModel ?? 'Nepoznato';
+  final os = capabilities.osVersion ?? 'Nepoznato';
+  final battery = capabilities.batteryLevel != null
+      ? '${capabilities.batteryLevel}%'
+      : 'Nedostupno na ovoj platformi';
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Podaci o uređaju'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Model: $model'),
+          const SizedBox(height: 8),
+          Text('OS: $os'),
+          const SizedBox(height: 8),
+          Text('Baterija: $battery'),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Zatvori'),
+        ),
+      ],
+    ),
+  );
+}
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -926,6 +964,11 @@ class _ListaDogadjajaScreenState extends State<ListaDogadjajaScreen> {
               MainApp.of(context)?._syncRunner?.flushForUser(actorId);
               context.read<DogadjajBloc>().add(const UcitajDogadjajeEvent());
             },
+          ),
+          IconButton(
+            icon: const Icon(Icons.info_outline),
+            tooltip: 'Podaci o uređaju',
+            onPressed: () => _showDeviceCapabilitiesDialog(context),
           ),
           IconButton(
             icon: const Icon(Icons.people_outline),
@@ -1113,6 +1156,7 @@ class _ListaDogadjajaScreenState extends State<ListaDogadjajaScreen> {
     );
   }
 }
+
 
 class FormaFilterScreen extends StatefulWidget {
   const FormaFilterScreen({super.key});
