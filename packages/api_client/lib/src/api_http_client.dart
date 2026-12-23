@@ -38,6 +38,8 @@ class ApiHttpException implements Exception {
         'EVENT_REGISTRATION_CLOSED' => 'Prijave za ovaj događaj su zatvorene.',
         'DUPLICATE_REGISTRATION' => 'Već ste prijavljeni na ovaj događaj!',
         'DUPLICATE_REVIEW' => 'Već ste ostavili recenziju!',
+        'IDEMPOTENCY_CONFLICT' =>
+          'Isti zahtev je već poslat sa drugačijim podacima.',
         'FORBIDDEN' => 'Nemate dozvolu za ovu akciju.',
         'SERVER_UNAVAILABLE' => 'Server nije dostupan. Pokušajte ponovo.',
         _ => 'Zahtev nije uspeo. Osvežite podatke i pokušajte ponovo.',
@@ -291,13 +293,15 @@ class ApiClient extends ApiHttpClient {
       clearAccessToken();
     }
   }
+
   Future<http.Response> sendIdempotent({
     required String method,
     required String path,
     required String idempotencyKey,
     String? bodyJson,
   }) async {
-    final uri = baseUri.resolve(path.startsWith('/') ? path.substring(1) : path);
+    final uri =
+        baseUri.resolve(path.startsWith('/') ? path.substring(1) : path);
     final request = http.Request(method, uri);
     request.headers.addAll({
       ..._headers(),

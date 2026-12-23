@@ -103,16 +103,35 @@ Bez prijave na sistem posetiocima je dostupam:
 -**Ista namera:** ponovljeno otkazivanje iste prijave sa istim *Idempotency-Key* vraća isti ishod (*204*).
 -**Idempotency konflikt (*409 Conflict*):** isti ključ uz različito telo zahteva.
 -Pokriveno testovima u *apps/server/test/conflict_and_idempotency_test.dart*.
--Testovi se pokrecu tako sto se rade sledeće komande na terminalu:
-    **cd apps/server**
-      TEST_HOST_TOKEN="..." \
-      TEST_USER_A_TOKEN="..." \
-      TEST_USER_B_TOKEN="..." \
-      TEST_CANCEL_REG_ID="..." \
-      TEST_COMPLETED_EVENT_ID="..." \
-      TEST_COMPLETED_EVENT_ID_2="..." \
-      TEST_CAPACITY_EVENT_ID="..." \ (u ... staju parametri sa lokalne Postgres baze)
-    **dart test test/conflict_and_idempotency_test.dart**
+-Testovi se pokreću iz korena repozitorijuma u PowerShell-u nad svežom testnom bazom:
+
+```powershell
+$env:DB_PORT = '15432'
+$env:SERVER_PORT = '18080'
+$env:API_BASE_URL = 'http://localhost:18080'
+docker compose -p tim08-kt3-tests up --build -d
+# Sačekati da server odgovori na /health.
+docker compose -p tim08-kt3-tests exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "INSERT INTO registrations (event_id, user_id, status) VALUES (9, 5, ''ACTIVE''), (6, 2, ''ACTIVE''), (6, 5, ''ACTIVE'') ON CONFLICT DO NOTHING;"'
+
+function Get-TestToken($email, $password) {
+    $body = @{ email = $email; password = $password; clientType = 'MOBILE' } | ConvertTo-Json
+    (Invoke-RestMethod -Method Post -Uri "$env:API_BASE_URL/api/v1/auth/login" -ContentType 'application/json' -Body $body).accessToken
+}
+
+$env:TEST_HOST_TOKEN = Get-TestToken 'dragan@gmail.com' 'dragan12345'
+$env:TEST_USER_A_TOKEN = Get-TestToken 'marko@gmail.com' 'marko12345'
+$env:TEST_USER_B_TOKEN = Get-TestToken 'jelena@gmail.com' 'jelena12345'
+$env:TEST_CANCEL_REG_ID = '1'
+$env:TEST_COMPLETED_EVENT_ID = '4'
+$env:TEST_COMPLETED_EVENT_ID_2 = '9'
+$env:TEST_CAPACITY_EVENT_ID = '6'
+
+cd apps/server
+dart test test/conflict_and_idempotency_test.dart
+cd ../..
+docker compose -p tim08-kt3-tests down --volumes
+Remove-Item Env:DB_PORT, Env:SERVER_PORT, Env:API_BASE_URL
+```
 
 ### 4. Sopstveni nativni plugin (`plugins/device_capabilities_plugin`)
 -Implementiran u **Kotlin-u** za Android preko `MethodChannel`-a (`com.tim08/device_capabilities`).

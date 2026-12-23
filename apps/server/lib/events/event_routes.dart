@@ -27,103 +27,98 @@ class EventRoutes {
   ''';
 
   Future<String> _hashBody(String rawBody) async {
-  final digest = await Sha256().hash(utf8.encode(rawBody));
-  return digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-}
-
-String? _idempotencyKey(Request request) {
-  final values = request.headers['idempotency-key'];
-  if (values == null || values.isEmpty) return null;
-  final key = values.first.trim();
-  return key.isEmpty ? null : key;
-}
-
-Future<Response> _withIdempotency({
-  required Request request,
-  required Korisnik user,
-  required String method,
-  required String path,
-  required String rawBody,
-  required Future<Response> Function() action,
-  Duration ttl = const Duration(hours: 24),
-}) async {
-  final key = _idempotencyKey(request);
-  if (key == null) return action();
-
-  final requestHash = await _hashBody(rawBody);
-
-  final existing = await database.pool.execute(
-    Sql.named('''
-      SELECT request_hash, status_code, response_body
-      FROM idempotency_keys
-      WHERE owner_user_id = @user
-        AND idempotency_key = @key
-        AND expires_at > NOW()
-    '''),
-    parameters: {'user': user.id.value, 'key': key},
-  );
-
-  if (existing.isNotEmpty) {
-    final row = existing.first;
-    final storedHash = row[0] as String;
-    if (storedHash != requestHash) {
-      return _json(
-        409,
-        const ApiErrorDto(code: 'IDEMPOTENCY_CONFLICT').toJson(),
-      );
-    }
-    final statusCode = row[1] as int;
-    final responseBody = row[2] as String;
-    return Response(
-      statusCode,
-      body: Body.fromString(responseBody, mimeType: MimeType.json),
-    );
+    final digest = await Sha256().hash(utf8.encode(rawBody));
+    return digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
   }
 
-  final response = await action();
-  final responseBody = await response.readAsString();
+  String? _idempotencyKey(Request request) {
+    final values = request.headers['idempotency-key'];
+    if (values == null || values.isEmpty) return null;
+    final key = values.first.trim();
+    return key.isEmpty ? null : key;
+  }
 
-  await database.pool.execute(
-    Sql.named('''
-      INSERT INTO idempotency_keys (
-        owner_user_id,
-        idempotency_key,
-        method,
-        path,
-        request_hash,
-        status_code,
-        response_body,
-        expires_at
-      )
-      VALUES (
-        @user,
-        @key,
-        @method,
-        @path,
-        @hash,
-        @status,
-        @body,
-        @expiresAt
-      )
-      ON CONFLICT (owner_user_id, idempotency_key) DO NOTHING
-    '''),
-    parameters: {
-      'user': user.id.value,
-      'key': key,
-      'method': method,
-      'path': path,
-      'hash': requestHash,
-      'status': response.statusCode,
-      'body': responseBody,
-      'expiresAt': DateTime.now().toUtc().add(ttl),
-    },
-  );
+  Future<Response> _withIdempotency({
+    required Request request,
+    required Korisnik user,
+    required String method,
+    required String path,
+    required String rawBody,
+    required Future<Response> Function(TxSession tx) action,
+    Duration ttl = const Duration(hours: 24),
+  }) async {
+    final key = _idempotencyKey(request);
+    return database.pool.runTx((tx) async {
+      if (key == null) return action(tx);
 
-  return Response(
-    response.statusCode,
-    body: Body.fromString(responseBody, mimeType: MimeType.json),
-  );
-}
+      //serialize requests for user and key for the transaction
+      await tx.execute(
+        Sql.named(
+          'SELECT CAST(pg_advisory_xact_lock(hashtextextended(@lockKey, 0)) AS text)',
+        ),
+        parameters: {'lockKey': '${user.id.value}:$key'},
+      );
+      final requestHash = await _hashBody(rawBody);
+      final existing = await tx.execute(
+        Sql.named('''
+          SELECT method, path, request_hash, status_code, response_body
+          FROM idempotency_keys
+          WHERE owner_user_id = @user
+            AND idempotency_key = @key
+            AND expires_at > NOW()
+        '''),
+        parameters: {'user': user.id.value, 'key': key},
+      );
+
+      if (existing.isNotEmpty) {
+        final row = existing.single;
+        if (row[0] != method || row[1] != path || row[2] != requestHash) {
+          return _json(
+            409,
+            const ApiErrorDto(code: 'IDEMPOTENCY_CONFLICT').toJson(),
+          );
+        }
+        return _storedResponse(row[3] as int, row[4] as String);
+      }
+
+      final response = await action(tx);
+      final responseBody = await response.readAsString();
+
+      //persist res
+      await tx.execute(
+        Sql.named('''
+          INSERT INTO idempotency_keys (
+            owner_user_id, idempotency_key, method, path, request_hash,
+            status_code, response_body, expires_at
+          )
+          VALUES (@user, @key, @method, @path, @hash, @status, @body, @expiresAt)
+          ON CONFLICT (owner_user_id, idempotency_key) DO UPDATE SET
+            method = EXCLUDED.method,
+            path = EXCLUDED.path,
+            request_hash = EXCLUDED.request_hash,
+            status_code = EXCLUDED.status_code,
+            response_body = EXCLUDED.response_body,
+            created_at = NOW(),
+            expires_at = EXCLUDED.expires_at
+        '''),
+        parameters: {
+          'user': user.id.value,
+          'key': key,
+          'method': method,
+          'path': path,
+          'hash': requestHash,
+          'status': response.statusCode,
+          'body': responseBody,
+          'expiresAt': DateTime.now().toUtc().add(ttl),
+        },
+      );
+      return _storedResponse(response.statusCode, responseBody);
+    });
+  }
+
+  Response _storedResponse(int status, String body) => status == 204
+      ? Response.noContent()
+      : Response(status, body: Body.fromString(body, mimeType: MimeType.json));
 
   void register(RelicApp app) {
     const event = '${ApiRoutes.events}/:id';
@@ -259,16 +254,15 @@ Future<Response> _withIdempotency({
   }
 
   Future<Response> _cancelRegistration(Request request) async {
-  final user = await auth.requireUser(request);
-  final id = _id(request);
-  return _withIdempotency(
-    request: request,
-    user: user,
-    method: 'DELETE',
-    path: '/api/v1/registrations/$id',
-    rawBody: '',
-    action: () async {
-      await database.pool.runTx((tx) async {
+    final user = await auth.requireUser(request);
+    final id = _id(request);
+    return _withIdempotency(
+      request: request,
+      user: user,
+      method: 'DELETE',
+      path: '/api/v1/registrations/$id',
+      rawBody: '',
+      action: (tx) async {
         final rows = await tx.execute(
           Sql.named(
             'SELECT $_registrationColumns FROM registrations WHERE id = @id',
@@ -282,7 +276,7 @@ Future<Response> _withIdempotency({
         final domainRegistration = prijavaFromApi(registration);
         if (domainRegistration.korisnikId == user.id &&
             domainRegistration.status == StatusPrijave.otkazana) {
-          return;
+          return Response.noContent();
         }
         if (!mozeOtkazatiPrijavu(user, domainRegistration)) {
           throw const AuthException('FORBIDDEN', 403);
@@ -294,11 +288,10 @@ Future<Response> _withIdempotency({
           ),
           parameters: {'id': id},
         );
-      });
-      return Response.noContent();
-    },
-  );
-}
+        return Response.noContent();
+      },
+    );
+  }
 
   Future<Response> _reviews(Request request, [int? id]) async {
     if (id != null) {
@@ -319,64 +312,77 @@ Future<Response> _withIdempotency({
   Future<Response> _review(Request request) async {
     final user = await auth.requireUser(request);
     final id = _id(request);
-    final body = await _body(request);
-    final rating = body['rating'];
-    final comment = body['comment'];
-    if (rating is! int || comment is! String) throw const FormatException();
-    _validate(proveriOcenuRecenzije(rating), 400, {'min': 1, 'max': 5});
-    _validate(proveriDuzinuKomentara(comment), 400, {'min': 5, 'max': 500});
-    final review = await database.pool.runTx((tx) async {
-      final event = dogadjajFromApi(await _find(tx, id, lock: true));
-      final registration = await _activeRegistration(tx, id, user.id.value);
-      if (registration == null ||
-          !mozeOstavitiRecenziju(user, prijavaFromApi(registration), event)) {
-        throw const AuthException('FORBIDDEN', 403);
-      }
-      final rows = await tx.execute(
-        Sql.named('''
+    final rawBody = await request.readAsString();
+    return _withIdempotency(
+      request: request,
+      user: user,
+      method: 'POST',
+      path: ApiRoutes.eventReviews(id),
+      rawBody: rawBody,
+      action: (tx) async {
+        final body = jsonDecode(rawBody);
+        if (body is! Map<String, dynamic>) throw const FormatException();
+        final rating = body['rating'];
+        final comment = body['comment'];
+        if (rating is! int || comment is! String) throw const FormatException();
+        _validate(proveriOcenuRecenzije(rating), 400, {'min': 1, 'max': 5});
+        _validate(proveriDuzinuKomentara(comment), 400, {'min': 5, 'max': 500});
+
+        final event = dogadjajFromApi(await _find(tx, id, lock: true));
+        final registration = await _activeRegistration(tx, id, user.id.value);
+        if (registration == null ||
+            !mozeOstavitiRecenziju(user, prijavaFromApi(registration), event)) {
+          throw const AuthException('FORBIDDEN', 403);
+        }
+        final rows = await tx.execute(
+          Sql.named('''
           INSERT INTO reviews (event_id, author_id, rating, comment)
           VALUES (@id, @user, @rating, @comment)
           ON CONFLICT (event_id, author_id) DO NOTHING
           RETURNING $_reviewColumns
         '''),
-        parameters: {
-          'id': id,
-          'user': user.id.value,
-          'rating': rating,
-          'comment': comment.trim(),
-        },
-      );
-      if (rows.isEmpty) throw const AuthException('DUPLICATE_REVIEW', 409);
-      await tx.execute(
-        Sql.named('SELECT id FROM users WHERE id = @host FOR UPDATE'),
-        parameters: {'host': event.hostId.value},
-      );
-      final hostReviews = await tx.execute(
-        Sql.named('''
+          parameters: {
+            'id': id,
+            'user': user.id.value,
+            'rating': rating,
+            'comment': comment.trim(),
+          },
+        );
+        if (rows.isEmpty) throw const AuthException('DUPLICATE_REVIEW', 409);
+        await tx.execute(
+          Sql.named('SELECT id FROM users WHERE id = @host FOR UPDATE'),
+          parameters: {'host': event.hostId.value},
+        );
+        final hostReviews = await tx.execute(
+          Sql.named('''
           SELECT r.id, r.event_id, r.author_id, r.rating, r.comment
           FROM reviews r JOIN events e ON e.id = r.event_id
           WHERE e.host_id = @host
         '''),
-        parameters: {'host': event.hostId.value},
-      );
-      final hostEvents = await tx.execute(
-        Sql.named('$_eventQuery WHERE e.host_id = @host'),
-        parameters: {'host': event.hostId.value},
-      );
-      final reputation = izracunajReputacijuHosta(
-        hostId: event.hostId,
-        dogadjaji: hostEvents.map((row) => dogadjajFromApi(_dto(row))).toList(),
-        recenzije: hostReviews
-            .map((row) => recenzijaFromApi(_reviewDto(row)))
-            .toList(),
-      );
-      await tx.execute(
-        Sql.named('UPDATE users SET reputation = @reputation WHERE id = @host'),
-        parameters: {'reputation': reputation!, 'host': event.hostId.value},
-      );
-      return _reviewDto(rows.single);
-    });
-    return _json(201, review.toJson());
+          parameters: {'host': event.hostId.value},
+        );
+        final hostEvents = await tx.execute(
+          Sql.named('$_eventQuery WHERE e.host_id = @host'),
+          parameters: {'host': event.hostId.value},
+        );
+        final reputation = izracunajReputacijuHosta(
+          hostId: event.hostId,
+          dogadjaji: hostEvents
+              .map((row) => dogadjajFromApi(_dto(row)))
+              .toList(),
+          recenzije: hostReviews
+              .map((row) => recenzijaFromApi(_reviewDto(row)))
+              .toList(),
+        );
+        await tx.execute(
+          Sql.named(
+            'UPDATE users SET reputation = @reputation WHERE id = @host',
+          ),
+          parameters: {'reputation': reputation!, 'host': event.hostId.value},
+        );
+        return _json(201, _reviewDto(rows.single).toJson());
+      },
+    );
   }
 
   Future<Response> _users(Request request, {int? id}) async {

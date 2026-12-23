@@ -103,14 +103,20 @@ void main() {
       }
 
       final key = 'review-conflict-${DateTime.now().microsecondsSinceEpoch}';
-      final r1 = await _send(
-        'POST',
-        '/api/v1/events/$eventId/reviews',
-        token: tokenUserB,
-        idempotencyKey: key,
-        jsonBody: {'rating': 5, 'comment': 'Prva verzija recenzije.'},
-      );
-      expect(r1.status, 201);
+      final originalBody = {'rating': 5, 'comment': 'Prva verzija recenzije.'};
+      final results = await Future.wait([
+        for (var i = 0; i < 2; i++)
+          _send(
+            'POST',
+            '/api/v1/events/$eventId/reviews',
+            token: tokenUserB,
+            idempotencyKey: key,
+            jsonBody: originalBody,
+          ),
+      ]);
+      expect(results[0].status, 201);
+      expect(results[1].status, 201);
+      expect(results[1].body, results[0].body);
 
       final r2 = await _send(
         'POST',

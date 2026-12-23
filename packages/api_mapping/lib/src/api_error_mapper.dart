@@ -16,7 +16,6 @@ class ApiMappedError {
   final ApiErrorCategory category;
   final Map<String, Object?> details;
 
-
   final GreskaValidacije? validationError;
 
   const ApiMappedError({
@@ -27,10 +26,8 @@ class ApiMappedError {
   });
 }
 
-
 ApiMappedError apiErrorToDomain(ApiErrorDto error) {
   switch (error.code) {
-
     case 'INVALID_CAPACITY':
       return ApiMappedError(
         code: error.code,
@@ -79,7 +76,6 @@ ApiMappedError apiErrorToDomain(ApiErrorDto error) {
         validationError: const GreskaKomentarPredugacak(),
       );
 
-
     case 'INVALID_CREDENTIALS':
     case 'UNAUTHENTICATED':
     case 'SESSION_EXPIRED':
@@ -88,7 +84,6 @@ ApiMappedError apiErrorToDomain(ApiErrorDto error) {
         category: ApiErrorCategory.unauthenticated,
         details: error.details,
       );
-
 
     case 'BACKOFFICE_ROLE_REQUIRED':
     case 'MOBILE_ROLE_REQUIRED':
@@ -101,8 +96,6 @@ ApiMappedError apiErrorToDomain(ApiErrorDto error) {
         details: error.details,
       );
 
-
-
     case 'EVENT_NOT_FOUND':
     case 'USER_NOT_FOUND':
     case 'REGISTRATION_NOT_FOUND':
@@ -113,18 +106,16 @@ ApiMappedError apiErrorToDomain(ApiErrorDto error) {
         details: error.details,
       );
 
-
     case 'INVALID_EVENT_TRANSITION':
     case 'DUPLICATE_REGISTRATION':
     case 'DUPLICATE_REVIEW':
+    case 'IDEMPOTENCY_CONFLICT':
     case 'EVENT_REGISTRATION_CLOSED':
       return ApiMappedError(
         code: error.code,
         category: ApiErrorCategory.conflict,
         details: error.details,
       );
-
-
 
     case 'INTERNAL_SERVER_ERROR':
       return ApiMappedError(
@@ -141,7 +132,6 @@ ApiMappedError apiErrorToDomain(ApiErrorDto error) {
       );
   }
 }
-
 
 ApiErrorDto domainValidationToApi(
   RezultatValidacije rezultat, {

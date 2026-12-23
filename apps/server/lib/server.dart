@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:relic/relic.dart';
 
 import 'package:api_contract/api_contract.dart';
+import 'package:postgres/postgres.dart';
 
 import 'database/app_database.dart';
 import 'database/seed_database.dart';
@@ -24,9 +25,11 @@ Future<void> main() async {
   final database = AppDatabase.fromEnvironment();
 
   try {
-
+    final schema = await File.fromUri(
+      Platform.script.resolve('database/schema.sql'),
+    ).readAsString();
+    await database.pool.execute(schema, queryMode: QueryMode.simple);
     await seedDatabase(database);
-
 
     final authService = AuthService(
       database: database,
@@ -37,7 +40,6 @@ Future<void> main() async {
     final authRoutes = AuthRoutes(authService);
 
     final app = RelicApp()
-
       ..get('/health', (request) {
         return Response.ok(
           body: Body.fromString(
@@ -46,11 +48,8 @@ Future<void> main() async {
           ),
         );
       })
-
       ..post(ApiRoutes.login, authRoutes.login)
-
       ..post(ApiRoutes.logout, authRoutes.logout)
-
       ..get(ApiRoutes.me, authRoutes.currentUser);
 
     EventRoutes(
@@ -81,7 +80,9 @@ Handler _withCors(Handler next) => (request) async {
       headers['access-control-allow-methods'] = [
         'GET, POST, PATCH, DELETE, OPTIONS',
       ];
-      headers['access-control-allow-headers'] = ['Authorization, Content-Type, Idempotency-Key'];
+      headers['access-control-allow-headers'] = [
+        'Authorization, Content-Type, Idempotency-Key',
+      ];
     }),
   );
 };
